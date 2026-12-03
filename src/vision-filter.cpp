@@ -140,6 +140,11 @@ struct vision_filter_data {
     bool darth_vader_overlay = false;
     bool mustache_overlay = false;
     bool emotion_overlay = false;
+    double sunglasses_size_ratio = 1.0;
+    double pirate_hat_size_ratio = 2.5;
+    double clown_mask_size_ratio = 1.10;
+    double darth_vader_size_ratio = 3.50;
+    double mustache_size_ratio = 0.70;
     double emotion_min_confidence = 0.15;
     double derived_emotion_sensitivity = 2.0;
     int emotion_interval_ms = 500;
@@ -161,6 +166,16 @@ struct vision_filter_data {
     bool clown_mask_image_ready = false;
     bool darth_vader_image_ready = false;
     bool mustache_image_ready = false;
+    std::string sunglasses_custom_path;
+    std::string pirate_hat_custom_path;
+    std::string clown_mask_custom_path;
+    std::string darth_vader_custom_path;
+    std::string mustache_custom_path;
+    std::string sunglasses_loaded_path;
+    std::string pirate_hat_loaded_path;
+    std::string clown_mask_loaded_path;
+    std::string darth_vader_loaded_path;
+    std::string mustache_loaded_path;
     bool sunglasses_candidate_valid = false;
     bool sunglasses_locked = false;
     face_box sunglasses_candidate{};
@@ -260,6 +275,21 @@ static void face_defaults(obs_data_t *settings)
     obs_data_set_default_bool(settings, "clown_mask_overlay", false);
     obs_data_set_default_bool(settings, "darth_vader_overlay", false);
     obs_data_set_default_bool(settings, "mustache_overlay", false);
+    obs_data_set_default_double(settings, "sunglasses_size_ratio", 1.0);
+    obs_data_set_default_double(settings, "pirate_hat_size_ratio", 2.5);
+    obs_data_set_default_double(settings, "clown_mask_size_ratio", 1.10);
+    obs_data_set_default_double(settings, "darth_vader_size_ratio", 3.50);
+    obs_data_set_default_double(settings, "mustache_size_ratio", 0.70);
+    obs_data_set_default_bool(settings, "use_default_sunglasses", true);
+    obs_data_set_default_bool(settings, "use_default_pirate_hat", true);
+    obs_data_set_default_bool(settings, "use_default_clown_mask", true);
+    obs_data_set_default_bool(settings, "use_default_darth_vader", true);
+    obs_data_set_default_bool(settings, "use_default_mustache", true);
+    obs_data_set_default_string(settings, "sunglasses_image_path", "");
+    obs_data_set_default_string(settings, "pirate_hat_image_path", "");
+    obs_data_set_default_string(settings, "clown_mask_image_path", "");
+    obs_data_set_default_string(settings, "darth_vader_image_path", "");
+    obs_data_set_default_string(settings, "mustache_image_path", "");
     obs_data_set_default_bool(settings, "emotion_overlay", false);
     obs_data_set_default_double(settings, "emotion_min_confidence", 0.15);
     obs_data_set_default_double(settings, "derived_emotion_sensitivity", 2.0);
@@ -307,6 +337,26 @@ static obs_properties_t *face_properties(void *)
     obs_properties_add_bool(props, "clown_mask_overlay", obs_module_text("ClownMaskOverlay"));
     obs_properties_add_bool(props, "darth_vader_overlay", obs_module_text("DarthVaderOverlay"));
     obs_properties_add_bool(props, "mustache_overlay", obs_module_text("MustacheOverlay"));
+    obs_properties_add_float_slider(props, "sunglasses_size_ratio", obs_module_text("SunglassesSize"), 0.10, 4.00, 0.05);
+    obs_properties_add_float_slider(props, "pirate_hat_size_ratio", obs_module_text("PirateHatSize"), 0.10, 5.00, 0.05);
+    obs_properties_add_float_slider(props, "clown_mask_size_ratio", obs_module_text("ClownMaskSize"), 0.10, 4.00, 0.05);
+    obs_properties_add_float_slider(props, "darth_vader_size_ratio", obs_module_text("DarthVaderSize"), 0.10, 5.00, 0.05);
+    obs_properties_add_float_slider(props, "mustache_size_ratio", obs_module_text("MustacheSize"), 0.10, 3.00, 0.05);
+    obs_properties_add_bool(props, "use_default_sunglasses", obs_module_text("UseDefaultSunglasses"));
+    obs_properties_add_path(props, "sunglasses_image_path", obs_module_text("SunglassesImage"),
+                            OBS_PATH_FILE, "PNG files (*.png);;All files (*.*)", nullptr);
+    obs_properties_add_bool(props, "use_default_pirate_hat", obs_module_text("UseDefaultPirateHat"));
+    obs_properties_add_path(props, "pirate_hat_image_path", obs_module_text("PirateHatImage"),
+                            OBS_PATH_FILE, "PNG files (*.png);;All files (*.*)", nullptr);
+    obs_properties_add_bool(props, "use_default_clown_mask", obs_module_text("UseDefaultClownMask"));
+    obs_properties_add_path(props, "clown_mask_image_path", obs_module_text("ClownMaskImage"),
+                            OBS_PATH_FILE, "PNG files (*.png);;All files (*.*)", nullptr);
+    obs_properties_add_bool(props, "use_default_darth_vader", obs_module_text("UseDefaultDarthVader"));
+    obs_properties_add_path(props, "darth_vader_image_path", obs_module_text("DarthVaderImage"),
+                            OBS_PATH_FILE, "PNG files (*.png);;All files (*.*)", nullptr);
+    obs_properties_add_bool(props, "use_default_mustache", obs_module_text("UseDefaultMustache"));
+    obs_properties_add_path(props, "mustache_image_path", obs_module_text("MustacheImage"),
+                            OBS_PATH_FILE, "PNG files (*.png);;All files (*.*)", nullptr);
     obs_properties_add_bool(props, "emotion_overlay", obs_module_text("EmotionOverlay"));
     obs_properties_add_float_slider(props, "emotion_min_confidence",
                                     obs_module_text("EmotionMinConfidence"),
@@ -357,9 +407,83 @@ static void contour_update(void *data, obs_data_t *settings)
     filter->fill_color = static_cast<uint32_t>(obs_data_get_int(settings, "fill_color"));
 }
 
+static char *overlay_path(obs_data_t *settings, const char *setting_name,
+                          const char *use_default_name,
+                          const char *default_relative_path)
+{
+    if (obs_data_get_bool(settings, use_default_name))
+        return obs_module_file(default_relative_path);
+    const char *custom = obs_data_get_string(settings, setting_name);
+    if (custom && *custom)
+        return bstrdup(custom);
+    return obs_module_file(default_relative_path);
+}
+
+static void reload_overlay_image(gs_image_file_ex_t *image, bool *ready,
+                                 std::string *loaded_path,
+                                 const std::string &custom_path,
+                                 const char *default_relative_path,
+                                 const char *label)
+{
+    (void)label;
+    if (*loaded_path == custom_path)
+        return;
+
+    char *path = custom_path.empty() ? obs_module_file(default_relative_path)
+                                     : bstrdup(custom_path.c_str());
+    obs_enter_graphics();
+    gs_image_file_ex_free(image);
+    gs_image_file_ex_init(image, path, GS_IMAGE_ALPHA_STRAIGHT);
+    gs_image_file_ex_init_texture(image);
+    obs_leave_graphics();
+    *ready = image->loaded && image->texture != nullptr;
+    if (!*ready && !custom_path.empty()) {
+        bfree(path);
+        path = obs_module_file(default_relative_path);
+        obs_enter_graphics();
+        gs_image_file_ex_free(image);
+        gs_image_file_ex_init(image, path, GS_IMAGE_ALPHA_STRAIGHT);
+        gs_image_file_ex_init_texture(image);
+        obs_leave_graphics();
+        *ready = image->loaded && image->texture != nullptr;
+        VISION_LOG(LOG_WARNING, "Could not load custom %s image; using default", label);
+    }
+    if (!*ready)
+        VISION_LOG(LOG_WARNING, "Could not load %s image: %s", label, path);
+    else
+        VISION_LOG(LOG_INFO, "Loaded %s image texture %ux%u", label, image->cx, image->cy);
+    *loaded_path = custom_path;
+    bfree(path);
+}
+
 static void face_update(void *data, obs_data_t *settings)
 {
     auto *filter = static_cast<vision_filter_data *>(data);
+    filter->sunglasses_custom_path = obs_data_get_bool(settings, "use_default_sunglasses")
+        ? "" : obs_data_get_string(settings, "sunglasses_image_path");
+    filter->pirate_hat_custom_path = obs_data_get_bool(settings, "use_default_pirate_hat")
+        ? "" : obs_data_get_string(settings, "pirate_hat_image_path");
+    filter->clown_mask_custom_path = obs_data_get_bool(settings, "use_default_clown_mask")
+        ? "" : obs_data_get_string(settings, "clown_mask_image_path");
+    filter->darth_vader_custom_path = obs_data_get_bool(settings, "use_default_darth_vader")
+        ? "" : obs_data_get_string(settings, "darth_vader_image_path");
+    filter->mustache_custom_path = obs_data_get_bool(settings, "use_default_mustache")
+        ? "" : obs_data_get_string(settings, "mustache_image_path");
+    reload_overlay_image(&filter->sunglasses_image, &filter->sunglasses_image_ready,
+                         &filter->sunglasses_loaded_path, filter->sunglasses_custom_path,
+                         "images/sunglasses.png", "sunglasses");
+    reload_overlay_image(&filter->pirate_hat_image, &filter->pirate_hat_image_ready,
+                         &filter->pirate_hat_loaded_path, filter->pirate_hat_custom_path,
+                         "images/pirate_hat.png", "pirate hat");
+    reload_overlay_image(&filter->clown_mask_image, &filter->clown_mask_image_ready,
+                         &filter->clown_mask_loaded_path, filter->clown_mask_custom_path,
+                         "images/clown_mask.png", "clown mask");
+    reload_overlay_image(&filter->darth_vader_image, &filter->darth_vader_image_ready,
+                         &filter->darth_vader_loaded_path, filter->darth_vader_custom_path,
+                         "images/darth_vader_mask.png", "Dark Vador");
+    reload_overlay_image(&filter->mustache_image, &filter->mustache_image_ready,
+                         &filter->mustache_loaded_path, filter->mustache_custom_path,
+                         "images/mustache.png", "mustache");
     filter->face_detection = obs_data_get_bool(settings, "face_detection");
     filter->show_face_boxes = obs_data_get_bool(settings, "show_face_boxes");
     filter->face_interval = static_cast<int>(obs_data_get_int(settings, "face_interval"));
@@ -379,6 +503,11 @@ static void face_update(void *data, obs_data_t *settings)
     filter->clown_mask_overlay = obs_data_get_bool(settings, "clown_mask_overlay");
     filter->darth_vader_overlay = obs_data_get_bool(settings, "darth_vader_overlay");
     filter->mustache_overlay = obs_data_get_bool(settings, "mustache_overlay");
+    filter->sunglasses_size_ratio = std::clamp(obs_data_get_double(settings, "sunglasses_size_ratio"), 0.10, 4.00);
+    filter->pirate_hat_size_ratio = std::clamp(obs_data_get_double(settings, "pirate_hat_size_ratio"), 0.10, 5.00);
+    filter->clown_mask_size_ratio = std::clamp(obs_data_get_double(settings, "clown_mask_size_ratio"), 0.10, 4.00);
+    filter->darth_vader_size_ratio = std::clamp(obs_data_get_double(settings, "darth_vader_size_ratio"), 0.10, 5.00);
+    filter->mustache_size_ratio = std::clamp(obs_data_get_double(settings, "mustache_size_ratio"), 0.10, 3.00);
     filter->emotion_overlay = obs_data_get_bool(settings, "emotion_overlay");
     filter->emotion_min_confidence = std::clamp(
         obs_data_get_double(settings, "emotion_min_confidence"), 0.10, 0.90);
@@ -1227,7 +1356,8 @@ static void render_faces(vision_filter_data *filter, uint32_t source_width,
             ? static_cast<float>(filter->sunglasses_image.cx) /
               static_cast<float>(filter->sunglasses_image.cy)
             : 1.0f;
-        const float overlay_width = target.width;
+        const float overlay_width = target.width *
+            static_cast<float>(filter->sunglasses_size_ratio);
         const float overlay_height = overlay_width *
             (static_cast<float>(source_width) / static_cast<float>(source_height)) /
             image_aspect;
@@ -1261,7 +1391,8 @@ static void render_faces(vision_filter_data *filter, uint32_t source_width,
             ? static_cast<float>(filter->pirate_hat_image.cx) /
               static_cast<float>(filter->pirate_hat_image.cy)
             : 1.0f;
-        const float hat_width = target.width * 2.50f;
+        const float hat_width = target.width *
+            static_cast<float>(filter->pirate_hat_size_ratio);
         const float hat_height = hat_width *
             (static_cast<float>(source_width) / static_cast<float>(source_height)) /
             image_aspect;
@@ -1307,8 +1438,10 @@ static void render_faces(vision_filter_data *filter, uint32_t source_width,
             ? static_cast<float>(mask_image.cx) /
               static_cast<float>(mask_image.cy)
             : 1.0f;
-        const float mask_width = mask_target.width *
-            (use_mustache ? 0.70f : (use_darth_vader ? 3.50f : 1.10f));
+        const float mask_width = mask_target.width * static_cast<float>(
+            use_mustache ? filter->mustache_size_ratio
+            : (use_darth_vader ? filter->darth_vader_size_ratio
+                               : filter->clown_mask_size_ratio));
         const float mask_height = mask_width *
             (static_cast<float>(source_width) / static_cast<float>(source_height)) /
             image_aspect;
@@ -1680,11 +1813,11 @@ static void *filter_create(obs_data_t *settings, obs_source_t *source,
     std::string effect_relative = std::string("effects/") + effect_name;
     char *effect_path = obs_module_file(effect_relative.c_str());
     char *model_path = face_only ? obs_module_file("models/face_detection_yunet_2026may.onnx") : nullptr;
-    char *sunglasses_path = face_only ? obs_module_file("images/sunglasses.png") : nullptr;
-    char *pirate_hat_path = face_only ? obs_module_file("images/pirate_hat.png") : nullptr;
-    char *clown_mask_path = face_only ? obs_module_file("images/clown_mask.png") : nullptr;
-    char *darth_vader_path = face_only ? obs_module_file("images/darth_vader_mask.png") : nullptr;
-    char *mustache_path = face_only ? obs_module_file("images/mustache.png") : nullptr;
+    char *sunglasses_path = face_only ? overlay_path(settings, "sunglasses_image_path", "use_default_sunglasses", "images/sunglasses.png") : nullptr;
+    char *pirate_hat_path = face_only ? overlay_path(settings, "pirate_hat_image_path", "use_default_pirate_hat", "images/pirate_hat.png") : nullptr;
+    char *clown_mask_path = face_only ? overlay_path(settings, "clown_mask_image_path", "use_default_clown_mask", "images/clown_mask.png") : nullptr;
+    char *darth_vader_path = face_only ? overlay_path(settings, "darth_vader_image_path", "use_default_darth_vader", "images/darth_vader_mask.png") : nullptr;
+    char *mustache_path = face_only ? overlay_path(settings, "mustache_image_path", "use_default_mustache", "images/mustache.png") : nullptr;
     char *emotion_image_path = face_only ? obs_module_file("images/emotion_emoji_atlas.png") : nullptr;
     char *emotion_model_path = face_only ? obs_module_file(
         "models/emotion-ferplus-8.onnx") : nullptr;
