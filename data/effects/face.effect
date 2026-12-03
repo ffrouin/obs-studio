@@ -139,6 +139,27 @@ bool on_landmark(float2 uv, float2 point)
     return point.x >= 0.0 && distance(uv, point) <= 0.0025;
 }
 
+void draw_head_axis(inout float3 result, float2 uv, float4 eye_points, float4 mouth_points)
+{
+    if (eye_points.x < 0.0 || eye_points.z < 0.0 ||
+        mouth_points.x < 0.0 || mouth_points.z < 0.0)
+        return;
+    float2 eye_line = eye_points.zw - eye_points.xy;
+    float eye_length = length(eye_line);
+    if (eye_length < 0.0001)
+        return;
+    float2 perpendicular = float2(-eye_line.y, eye_line.x) / eye_length;
+    float2 center = (mouth_points.xy + mouth_points.zw) * 0.5;
+    float2 start = center - perpendicular * 0.08;
+    float2 end = center + perpendicular * 0.08;
+    float2 segment = end - start;
+    float segment_length_squared = max(dot(segment, segment), 0.000001);
+    float projection = saturate(dot(uv - start, segment) / segment_length_squared);
+    float2 closest = start + segment * projection;
+    if (distance(uv, closest) <= 0.0015)
+        result = float3(0.0, 1.0, 1.0);
+}
+
 void draw_landmarks(inout float3 result, float2 uv, float4 p0, float4 p1, float4 p2)
 {
     if (on_landmark(uv, p0.xy) || on_landmark(uv, p0.zw) ||
@@ -186,24 +207,27 @@ void blend_emotion_panel_row(inout float3 result, float2 uv, float score, float 
         return;
     float panel_width = 0.17;
     float row_height = 0.024;
+    float panel_padding = 0.006;
     float panel_rows = emotion_panel_count > 0 ? emotion_panel_count : 1;
-    float panel_height = 0.020 + row_height * panel_rows;
+    float panel_height = panel_padding * 2.0 + row_height * panel_rows;
     float panel_left = (emotion_panel_corner == 1 || emotion_panel_corner == 3)
         ? emotion_panel_margin_x : 1.0 - emotion_panel_margin_x - panel_width;
     float panel_top = (emotion_panel_corner == 2 || emotion_panel_corner == 3)
         ? 1.0 - emotion_panel_margin_y - panel_height : emotion_panel_margin_y;
-    float icon_left = panel_left + 0.004;
+    float icon_left = panel_left + panel_padding;
     float icon_width = 0.018;
-    float bar_left = panel_left + 0.027;
-    float bar_width = 0.11;
-    float y = panel_top + index * row_height;
-    float2 local = uv - float2(panel_left, y);
-    if (local.x < 0.0 || local.x > 0.15 || local.y < 0.0 || local.y > row_height)
+    float bar_left = panel_left + panel_padding + 0.023;
+    float bar_width = panel_width - panel_padding * 2.0 - 0.023;
+    float y = panel_top + panel_padding + index * row_height;
+    float2 local = uv - float2(panel_left + panel_padding, y);
+    if (local.x < 0.0 || local.x > panel_width - panel_padding * 2.0 ||
+        local.y < 0.0 || local.y > row_height)
         return;
     float row_top = y + 0.002;
     float row_height_inner = row_height - 0.004;
-    float row_background = rounded_box(uv, panel_left + 0.003, row_top,
-                                       0.144, row_height_inner, 0.006);
+    float row_background = rounded_box(uv, panel_left + panel_padding, row_top,
+                                       panel_width - panel_padding * 2.0,
+                                       row_height_inner, 0.006);
     result = lerp(result, float3(0.055, 0.065, 0.075), row_background * emotion_panel_alpha * 0.75);
     if (local.x >= icon_left - panel_left && local.x <= icon_left - panel_left + icon_width) {
         float2 icon_uv = float2((local.x - (icon_left - panel_left)) / icon_width,
@@ -230,8 +254,9 @@ void blend_emotion_panel_background(inout float3 result, float2 uv)
 {
     float panel_width = 0.17;
     float row_height = 0.024;
+    float panel_padding = 0.006;
     float panel_rows = emotion_panel_count > 0 ? emotion_panel_count : 1;
-    float panel_height = 0.020 + row_height * panel_rows;
+    float panel_height = panel_padding * 2.0 + row_height * panel_rows;
     float panel_left = (emotion_panel_corner == 1 || emotion_panel_corner == 3)
         ? emotion_panel_margin_x : 1.0 - emotion_panel_margin_x - panel_width;
     float panel_top = (emotion_panel_corner == 2 || emotion_panel_corner == 3)
@@ -325,16 +350,16 @@ float4 PSFace(VertData v) : TARGET
     if (face_count > 8 && on_face_box(v.uv, face_box8)) result = face_box_color.rgb;
     if (face_count > 9 && on_face_box(v.uv, face_box9)) result = face_box_color.rgb;
 
-    if (face_count > 0) draw_landmarks(result, v.uv, face_landmarks0_0, face_landmarks0_1, face_landmarks0_2);
-    if (face_count > 1) draw_landmarks(result, v.uv, face_landmarks1_0, face_landmarks1_1, face_landmarks1_2);
-    if (face_count > 2) draw_landmarks(result, v.uv, face_landmarks2_0, face_landmarks2_1, face_landmarks2_2);
-    if (face_count > 3) draw_landmarks(result, v.uv, face_landmarks3_0, face_landmarks3_1, face_landmarks3_2);
-    if (face_count > 4) draw_landmarks(result, v.uv, face_landmarks4_0, face_landmarks4_1, face_landmarks4_2);
-    if (face_count > 5) draw_landmarks(result, v.uv, face_landmarks5_0, face_landmarks5_1, face_landmarks5_2);
-    if (face_count > 6) draw_landmarks(result, v.uv, face_landmarks6_0, face_landmarks6_1, face_landmarks6_2);
-    if (face_count > 7) draw_landmarks(result, v.uv, face_landmarks7_0, face_landmarks7_1, face_landmarks7_2);
-    if (face_count > 8) draw_landmarks(result, v.uv, face_landmarks8_0, face_landmarks8_1, face_landmarks8_2);
-    if (face_count > 9) draw_landmarks(result, v.uv, face_landmarks9_0, face_landmarks9_1, face_landmarks9_2);
+    if (face_count > 0) { draw_landmarks(result, v.uv, face_landmarks0_0, face_landmarks0_1, face_landmarks0_2); draw_head_axis(result, v.uv, face_landmarks0_0, face_landmarks0_2); }
+    if (face_count > 1) { draw_landmarks(result, v.uv, face_landmarks1_0, face_landmarks1_1, face_landmarks1_2); draw_head_axis(result, v.uv, face_landmarks1_0, face_landmarks1_2); }
+    if (face_count > 2) { draw_landmarks(result, v.uv, face_landmarks2_0, face_landmarks2_1, face_landmarks2_2); draw_head_axis(result, v.uv, face_landmarks2_0, face_landmarks2_2); }
+    if (face_count > 3) { draw_landmarks(result, v.uv, face_landmarks3_0, face_landmarks3_1, face_landmarks3_2); draw_head_axis(result, v.uv, face_landmarks3_0, face_landmarks3_2); }
+    if (face_count > 4) { draw_landmarks(result, v.uv, face_landmarks4_0, face_landmarks4_1, face_landmarks4_2); draw_head_axis(result, v.uv, face_landmarks4_0, face_landmarks4_2); }
+    if (face_count > 5) { draw_landmarks(result, v.uv, face_landmarks5_0, face_landmarks5_1, face_landmarks5_2); draw_head_axis(result, v.uv, face_landmarks5_0, face_landmarks5_2); }
+    if (face_count > 6) { draw_landmarks(result, v.uv, face_landmarks6_0, face_landmarks6_1, face_landmarks6_2); draw_head_axis(result, v.uv, face_landmarks6_0, face_landmarks6_2); }
+    if (face_count > 7) { draw_landmarks(result, v.uv, face_landmarks7_0, face_landmarks7_1, face_landmarks7_2); draw_head_axis(result, v.uv, face_landmarks7_0, face_landmarks7_2); }
+    if (face_count > 8) { draw_landmarks(result, v.uv, face_landmarks8_0, face_landmarks8_1, face_landmarks8_2); draw_head_axis(result, v.uv, face_landmarks8_0, face_landmarks8_2); }
+    if (face_count > 9) { draw_landmarks(result, v.uv, face_landmarks9_0, face_landmarks9_1, face_landmarks9_2); draw_head_axis(result, v.uv, face_landmarks9_0, face_landmarks9_2); }
 
     return float4(result, original.a);
 }

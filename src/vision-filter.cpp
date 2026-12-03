@@ -1517,8 +1517,14 @@ static void render_faces(vision_filter_data *filter, uint32_t source_width,
             mask_width,
             mask_height,
         };
-        // Use the live YuNet eye-line inclination for the mask orientation.
-        clown_mask_angle = -mask_target.angle;
+        // The cyan debug axis is perpendicular to the eye line. The mustache
+        // must be perpendicular to that axis, so its Z rotation returns to the
+        // eye-line direction.
+        constexpr float half_pi = 1.57079632679f;
+        const float blue_axis_angle = mask_target.angle + half_pi;
+        clown_mask_angle = use_mustache
+            ? blue_axis_angle - half_pi
+            : -mask_target.angle;
     }
     gs_effect_set_vec4(filter->clown_mask_box_param, &clown_mask_box);
     gs_effect_set_float(filter->clown_mask_angle_param, clown_mask_angle);
