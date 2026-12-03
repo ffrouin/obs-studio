@@ -1334,6 +1334,26 @@ static bool update_clown_mask_target(vision_filter_data *filter,
     return true;
 }
 
+static std::string emotion_param_name(const char *prefix, size_t index)
+{
+    const std::string suffix = index < 10
+        ? std::to_string(index)
+        : "_" + std::to_string(index);
+    return std::string(prefix) + suffix;
+}
+
+static size_t representative_emotion_icon(size_t matrix_case)
+{
+    static constexpr std::array<size_t, MATRIX_CASE_COUNT> representatives = {
+        0, 1, 2, 0, 1, 1, 0, 1,
+        3, 7, 6, 3, 4, 5, 6, 7,
+        0, 1, 0, 0, 0, 0, 0, 0,
+        1, 2, 2, 3, 4, 2, 6, 7,
+        6, 7, 6, 4, 4, 5, 6, 4,
+    };
+    return representatives[matrix_case];
+}
+
 static void render_faces(vision_filter_data *filter, uint32_t source_width,
                          uint32_t source_height)
 {
@@ -1479,30 +1499,33 @@ static void render_faces(vision_filter_data *filter, uint32_t source_width,
                         static_cast<float>(filter->emotion_alpha));
     std::array<float, PANEL_EMOTION_COUNT> panel_scores{};
     std::array<float, PANEL_EMOTION_COUNT> panel_icons{};
-    std::array<uint64_t, MATRIX_CASE_COUNT> matrix_counts{};
+    std::array<uint64_t, RAW_EMOTION_COUNT> representative_counts{};
     double panel_weight_total = 0.0;
     for (size_t matrix_case = 0; matrix_case < MATRIX_CASE_COUNT; ++matrix_case) {
-        matrix_counts[matrix_case] = filter->emotion_panel_counters[matrix_case].load(
+        const uint64_t count = filter->emotion_panel_counters[matrix_case].load(
             std::memory_order_relaxed);
-        if (matrix_counts[matrix_case] > 0)
-            panel_weight_total += std::log1p(static_cast<double>(matrix_counts[matrix_case]));
+        representative_counts[representative_emotion_icon(matrix_case)] += count;
     }
-    std::vector<size_t> matrix_ranks(MATRIX_CASE_COUNT);
-    std::iota(matrix_ranks.begin(), matrix_ranks.end(), 0);
-    std::sort(matrix_ranks.begin(), matrix_ranks.end(),
-              [&matrix_counts](size_t a, size_t b) {
-                  return matrix_counts[a] > matrix_counts[b];
+    for (const uint64_t count : representative_counts) {
+        if (count > 0)
+            panel_weight_total += std::log1p(static_cast<double>(count));
+    }
+    std::vector<size_t> representative_ranks(RAW_EMOTION_COUNT);
+    std::iota(representative_ranks.begin(), representative_ranks.end(), 0);
+    std::sort(representative_ranks.begin(), representative_ranks.end(),
+              [&representative_counts](size_t a, size_t b) {
+                  return representative_counts[a] > representative_counts[b];
               });
     size_t panel_count = 0;
     if (filter->emotion_panel && panel_weight_total > 0.0) {
-        for (size_t rank = 0; rank < matrix_ranks.size() &&
+        for (size_t rank = 0; rank < representative_ranks.size() &&
              panel_count < panel_scores.size(); ++rank) {
-            const size_t matrix_case = matrix_ranks[rank];
-            if (matrix_counts[matrix_case] == 0)
+            const size_t icon = representative_ranks[rank];
+            if (representative_counts[icon] == 0)
                 break;
-            const double weight = std::log1p(static_cast<double>(matrix_counts[matrix_case]));
+            const double weight = std::log1p(static_cast<double>(representative_counts[icon]));
             panel_scores[panel_count] = static_cast<float>(weight / panel_weight_total);
-            panel_icons[panel_count] = static_cast<float>(EMOTION_MATRIX_OFFSET + matrix_case);
+            panel_icons[panel_count] = static_cast<float>(icon);
             ++panel_count;
         }
     }
@@ -1945,15 +1968,19 @@ static void *filter_create(obs_data_t *settings, obs_source_t *source,
     filter->emotion_panel_count_param = gs_effect_get_param_by_name(filter->effect, "emotion_panel_count");
     for (size_t i = 0; i < filter->emotion_panel_score_params.size(); ++i) {
         filter->emotion_panel_score_params[i] = gs_effect_get_param_by_name(
-            filter->effect, ("emotion_panel_score" + std::to_string(i)).c_str());
+            filter->effect, emotion_param_name("emotion_panel_score", i).c_str());
         filter->emotion_panel_icon_params[i] = gs_effect_get_param_by_name(
-            filter->effect, ("emotion_panel_icon" + std::to_string(i)).c_str());
+            filter->effect, emotion_param_name("emotion_panel_icon", i).c_str());
     }
-    for (size_t i = 0; i < PANEL_EMOTION_COUNT; ++i) {
+    for (size_t i = 0; i < MAX_FACE_BOXES; ++i) {
         filter->emotion_box_params[i] = gs_effect_get_param_by_name(
-            filter->effect, ("emotion_box" + std::to_string(i)).c_str());
+            filter->effect, emotion_param_name("emotion_box", i).c_str());
         filter->emotion_uv_params[i] = gs_effect_get_param_by_name(
-            filter->effect, ("emotion_uv" + std::to_string(i)).c_str());
+            filter->effect, emotion_param_name("emotion_uv", i).c_str());
+    }
+    for (size_t i = MAX_FACE_BOXES; i < PANEL_EMOTION_COUNT; ++i) {
+        filter->emotion_box_params[i] = nullptr;
+        filter->emotion_uv_params[i] = nullptr;
     }
 
     for (size_t i = 0; i < MAX_FACE_BOXES; ++i) {
