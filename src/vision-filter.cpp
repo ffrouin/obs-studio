@@ -107,6 +107,9 @@ struct vision_filter_data {
     gs_eparam_t *emotion_alpha_param = nullptr;
     gs_eparam_t *emotion_panel_alpha_param = nullptr;
     gs_eparam_t *emotion_panel_count_param = nullptr;
+    gs_eparam_t *emotion_panel_corner_param = nullptr;
+    gs_eparam_t *emotion_panel_margin_x_param = nullptr;
+    gs_eparam_t *emotion_panel_margin_y_param = nullptr;
     std::array<gs_eparam_t *, PANEL_EMOTION_COUNT> emotion_panel_score_params{};
     std::array<gs_eparam_t *, PANEL_EMOTION_COUNT> emotion_panel_icon_params{};
     std::array<gs_eparam_t *, PANEL_EMOTION_COUNT> emotion_box_params{};
@@ -152,6 +155,9 @@ struct vision_filter_data {
     double emotion_alpha = 1.0;
     bool emotion_panel = false;
     double emotion_panel_alpha = 0.90;
+    int emotion_panel_corner = 0;
+    double emotion_panel_margin_x = 0.02;
+    double emotion_panel_margin_y = 0.025;
     std::array<std::atomic<uint64_t>, RAW_EMOTION_COUNT> raw_emotion_panel_counters{};
     std::array<std::atomic<uint64_t>, MATRIX_CASE_COUNT> emotion_panel_counters{};
     gs_image_file_ex_t emotion_image{};
@@ -299,6 +305,9 @@ static void face_defaults(obs_data_t *settings)
     obs_data_set_default_double(settings, "emotion_alpha", 1.0);
     obs_data_set_default_bool(settings, "emotion_panel", false);
     obs_data_set_default_double(settings, "emotion_panel_alpha", 0.90);
+    obs_data_set_default_int(settings, "emotion_panel_corner", 0);
+    obs_data_set_default_double(settings, "emotion_panel_margin_x", 0.02);
+    obs_data_set_default_double(settings, "emotion_panel_margin_y", 0.025);
     obs_data_set_default_int(settings, "overlay_slot_1", 1);
     obs_data_set_default_int(settings, "overlay_slot_2", 2);
     obs_data_set_default_int(settings, "overlay_slot_3", 3);
@@ -322,67 +331,51 @@ static obs_properties_t *contour_properties(void *)
 static obs_properties_t *face_properties(void *)
 {
     obs_properties_t *props = obs_properties_create();
-    obs_properties_add_bool(props, "face_detection", obs_module_text("FaceDetection"));
-    obs_properties_add_bool(props, "show_face_boxes", obs_module_text("ShowFaceBoxes"));
-    obs_properties_add_int_slider(props, "face_interval", obs_module_text("FaceInterval"), 1, 10, 1);
-    obs_properties_add_float_slider(props, "face_scale", obs_module_text("FaceScale"), 0.20, 1.0, 0.05);
-    obs_properties_add_float_slider(props, "face_min_size", obs_module_text("FaceMinSize"), 0.001, 0.30, 0.001);
-    obs_properties_add_float_slider(props, "tracking_smoothing", obs_module_text("TrackingSmoothing"), 0.05, 1.0, 0.05);
-    obs_properties_add_float_slider(props, "tracking_iou", obs_module_text("TrackingIou"), 0.05, 0.80, 0.05);
-    obs_properties_add_int_slider(props, "tracking_hold", obs_module_text("TrackingHold"), 0, 10, 1);
-    obs_properties_add_bool(props, "flip_analysis_vertical", obs_module_text("FlipAnalysisVertical"));
-    obs_properties_add_float_slider(props, "face_box_width", obs_module_text("FaceBoxWidth"), 0.001, 0.02, 0.001);
-    obs_properties_add_color(props, "face_box_color", obs_module_text("FaceBoxColor"));
-    obs_properties_add_bool(props, "sunglasses_overlay", obs_module_text("SunglassesOverlay"));
-    obs_properties_add_bool(props, "pirate_hat_overlay", obs_module_text("PirateHatOverlay"));
-    obs_properties_add_bool(props, "clown_mask_overlay", obs_module_text("ClownMaskOverlay"));
-    obs_properties_add_bool(props, "darth_vader_overlay", obs_module_text("DarthVaderOverlay"));
-    obs_properties_add_bool(props, "mustache_overlay", obs_module_text("MustacheOverlay"));
-    obs_properties_add_float_slider(props, "sunglasses_size_ratio", obs_module_text("SunglassesSize"), 0.10, 4.00, 0.05);
-    obs_properties_add_float_slider(props, "pirate_hat_size_ratio", obs_module_text("PirateHatSize"), 0.10, 5.00, 0.05);
-    obs_properties_add_float_slider(props, "clown_mask_size_ratio", obs_module_text("ClownMaskSize"), 0.10, 4.00, 0.05);
-    obs_properties_add_float_slider(props, "darth_vader_size_ratio", obs_module_text("DarthVaderSize"), 0.10, 5.00, 0.05);
-    obs_properties_add_float_slider(props, "mustache_size_ratio", obs_module_text("MustacheSize"), 0.10, 3.00, 0.05);
-    obs_properties_add_bool(props, "use_default_sunglasses", obs_module_text("UseDefaultSunglasses"));
-    obs_properties_add_path(props, "sunglasses_image_path", obs_module_text("SunglassesImage"),
+    obs_properties_t *detector = obs_properties_create();
+    obs_properties_t *masks = obs_properties_create();
+    obs_properties_t *emojis = obs_properties_create();
+
+    obs_properties_add_bool(detector, "face_detection", obs_module_text("FaceDetection"));
+    obs_properties_add_bool(detector, "show_face_boxes", obs_module_text("ShowFaceBoxes"));
+    obs_properties_add_int_slider(detector, "face_interval", obs_module_text("FaceInterval"), 1, 10, 1);
+    obs_properties_add_float_slider(detector, "face_scale", obs_module_text("FaceScale"), 0.20, 1.0, 0.05);
+    obs_properties_add_float_slider(detector, "face_min_size", obs_module_text("FaceMinSize"), 0.001, 0.30, 0.001);
+    obs_properties_add_float_slider(detector, "tracking_smoothing", obs_module_text("TrackingSmoothing"), 0.05, 1.0, 0.05);
+    obs_properties_add_float_slider(detector, "tracking_iou", obs_module_text("TrackingIou"), 0.05, 0.80, 0.05);
+    obs_properties_add_int_slider(detector, "tracking_hold", obs_module_text("TrackingHold"), 0, 10, 1);
+    obs_properties_add_bool(detector, "flip_analysis_vertical", obs_module_text("FlipAnalysisVertical"));
+    obs_properties_add_float_slider(detector, "face_box_width", obs_module_text("FaceBoxWidth"), 0.001, 0.02, 0.001);
+    obs_properties_add_color(detector, "face_box_color", obs_module_text("FaceBoxColor"));
+
+    obs_properties_add_bool(masks, "sunglasses_overlay", obs_module_text("SunglassesOverlay"));
+    obs_properties_add_float_slider(masks, "sunglasses_size_ratio", obs_module_text("SunglassesSize"), 0.10, 4.00, 0.05);
+    obs_properties_add_bool(masks, "use_default_sunglasses", obs_module_text("UseDefaultSunglasses"));
+    obs_properties_add_path(masks, "sunglasses_image_path", obs_module_text("SunglassesImage"),
                             OBS_PATH_FILE, "PNG files (*.png);;All files (*.*)", nullptr);
-    obs_properties_add_bool(props, "use_default_pirate_hat", obs_module_text("UseDefaultPirateHat"));
-    obs_properties_add_path(props, "pirate_hat_image_path", obs_module_text("PirateHatImage"),
+    obs_properties_add_bool(masks, "pirate_hat_overlay", obs_module_text("PirateHatOverlay"));
+    obs_properties_add_float_slider(masks, "pirate_hat_size_ratio", obs_module_text("PirateHatSize"), 0.10, 5.00, 0.05);
+    obs_properties_add_bool(masks, "use_default_pirate_hat", obs_module_text("UseDefaultPirateHat"));
+    obs_properties_add_path(masks, "pirate_hat_image_path", obs_module_text("PirateHatImage"),
                             OBS_PATH_FILE, "PNG files (*.png);;All files (*.*)", nullptr);
-    obs_properties_add_bool(props, "use_default_clown_mask", obs_module_text("UseDefaultClownMask"));
-    obs_properties_add_path(props, "clown_mask_image_path", obs_module_text("ClownMaskImage"),
+    obs_properties_add_bool(masks, "clown_mask_overlay", obs_module_text("ClownMaskOverlay"));
+    obs_properties_add_float_slider(masks, "clown_mask_size_ratio", obs_module_text("ClownMaskSize"), 0.10, 4.00, 0.05);
+    obs_properties_add_bool(masks, "use_default_clown_mask", obs_module_text("UseDefaultClownMask"));
+    obs_properties_add_path(masks, "clown_mask_image_path", obs_module_text("ClownMaskImage"),
                             OBS_PATH_FILE, "PNG files (*.png);;All files (*.*)", nullptr);
-    obs_properties_add_bool(props, "use_default_darth_vader", obs_module_text("UseDefaultDarthVader"));
-    obs_properties_add_path(props, "darth_vader_image_path", obs_module_text("DarthVaderImage"),
+    obs_properties_add_bool(masks, "darth_vader_overlay", obs_module_text("DarthVaderOverlay"));
+    obs_properties_add_float_slider(masks, "darth_vader_size_ratio", obs_module_text("DarthVaderSize"), 0.10, 5.00, 0.05);
+    obs_properties_add_bool(masks, "use_default_darth_vader", obs_module_text("UseDefaultDarthVader"));
+    obs_properties_add_path(masks, "darth_vader_image_path", obs_module_text("DarthVaderImage"),
                             OBS_PATH_FILE, "PNG files (*.png);;All files (*.*)", nullptr);
-    obs_properties_add_bool(props, "use_default_mustache", obs_module_text("UseDefaultMustache"));
-    obs_properties_add_path(props, "mustache_image_path", obs_module_text("MustacheImage"),
+    obs_properties_add_bool(masks, "mustache_overlay", obs_module_text("MustacheOverlay"));
+    obs_properties_add_float_slider(masks, "mustache_size_ratio", obs_module_text("MustacheSize"), 0.10, 3.00, 0.05);
+    obs_properties_add_bool(masks, "use_default_mustache", obs_module_text("UseDefaultMustache"));
+    obs_properties_add_path(masks, "mustache_image_path", obs_module_text("MustacheImage"),
                             OBS_PATH_FILE, "PNG files (*.png);;All files (*.*)", nullptr);
-    obs_properties_add_bool(props, "emotion_overlay", obs_module_text("EmotionOverlay"));
-    obs_properties_add_float_slider(props, "emotion_min_confidence",
-                                    obs_module_text("EmotionMinConfidence"),
-                                    0.10, 0.90, 0.05);
-    obs_properties_add_float_slider(props, "derived_emotion_sensitivity",
-                                    obs_module_text("DerivedEmotionSensitivity"),
-                                    0.10, 5.00, 0.05);
-    obs_properties_add_int_slider(props, "emotion_interval_ms",
-                                  obs_module_text("EmotionIntervalMs"),
-                                  200, 2000, 100);
-    obs_properties_add_float_slider(props, "emotion_size_ratio",
-                                    obs_module_text("EmotionSizeRatio"),
-                                    0.10, 2.00, 0.05);
-    obs_properties_add_float_slider(props, "emotion_alpha",
-                                    obs_module_text("EmotionAlpha"),
-                                    0.0, 1.0, 0.05);
-    obs_properties_add_bool(props, "emotion_panel",
-                            obs_module_text("EmotionPanel"));
-    obs_properties_add_float_slider(props, "emotion_panel_alpha",
-                                    obs_module_text("EmotionPanelAlpha"),
-                                    0.0, 1.0, 0.05);
     for (int slot = 1; slot <= 3; ++slot) {
         const std::string name = "overlay_slot_" + std::to_string(slot);
         obs_property_t *list = obs_properties_add_list(
-            props, name.c_str(), obs_module_text((std::string("OverlaySlot") + std::to_string(slot)).c_str()),
+            masks, name.c_str(), obs_module_text((std::string("OverlaySlot") + std::to_string(slot)).c_str()),
             OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
         obs_property_list_add_int(list, obs_module_text("OverlayNone"), 0);
         obs_property_list_add_int(list, obs_module_text("OverlaySunglasses"), 1);
@@ -392,6 +385,38 @@ static obs_properties_t *face_properties(void *)
         obs_property_list_add_int(list, obs_module_text("OverlayMustache"), 5);
     }
 
+    obs_properties_add_bool(emojis, "emotion_overlay", obs_module_text("EmotionOverlay"));
+    obs_properties_add_float_slider(emojis, "emotion_min_confidence",
+                                    obs_module_text("EmotionMinConfidence"), 0.10, 0.90, 0.05);
+    obs_properties_add_float_slider(emojis, "derived_emotion_sensitivity",
+                                    obs_module_text("DerivedEmotionSensitivity"), 0.10, 5.00, 0.05);
+    obs_properties_add_int_slider(emojis, "emotion_interval_ms",
+                                  obs_module_text("EmotionIntervalMs"), 200, 2000, 100);
+    obs_properties_add_float_slider(emojis, "emotion_size_ratio",
+                                    obs_module_text("EmotionSizeRatio"), 0.10, 2.00, 0.05);
+    obs_properties_add_float_slider(emojis, "emotion_alpha",
+                                    obs_module_text("EmotionAlpha"), 0.0, 1.0, 0.05);
+    obs_properties_add_bool(emojis, "emotion_panel", obs_module_text("EmotionPanel"));
+    obs_properties_add_float_slider(emojis, "emotion_panel_alpha",
+                                    obs_module_text("EmotionPanelAlpha"), 0.0, 1.0, 0.05);
+    obs_property_t *corner = obs_properties_add_list(
+        emojis, "emotion_panel_corner", obs_module_text("EmotionPanelCorner"),
+        OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
+    obs_property_list_add_int(corner, obs_module_text("EmotionPanelTopRight"), 0);
+    obs_property_list_add_int(corner, obs_module_text("EmotionPanelTopLeft"), 1);
+    obs_property_list_add_int(corner, obs_module_text("EmotionPanelBottomRight"), 2);
+    obs_property_list_add_int(corner, obs_module_text("EmotionPanelBottomLeft"), 3);
+    obs_properties_add_float_slider(emojis, "emotion_panel_margin_x",
+                                    obs_module_text("EmotionPanelMarginX"), 0.0, 0.20, 0.005);
+    obs_properties_add_float_slider(emojis, "emotion_panel_margin_y",
+                                    obs_module_text("EmotionPanelMarginY"), 0.0, 0.20, 0.005);
+
+    obs_properties_add_group(props, "yunet_detector_settings",
+                             obs_module_text("YuNetDetectorSettings"), OBS_GROUP_NORMAL, detector);
+    obs_properties_add_group(props, "mask_overlay_settings",
+                             obs_module_text("MaskOverlaySettings"), OBS_GROUP_NORMAL, masks);
+    obs_properties_add_group(props, "emoji_settings",
+                             obs_module_text("EmojiSettings"), OBS_GROUP_NORMAL, emojis);
     return props;
 }
 
@@ -519,6 +544,9 @@ static void face_update(void *data, obs_data_t *settings)
     filter->emotion_alpha = std::clamp(obs_data_get_double(settings, "emotion_alpha"), 0.0, 1.0);
     filter->emotion_panel = obs_data_get_bool(settings, "emotion_panel");
     filter->emotion_panel_alpha = std::clamp(obs_data_get_double(settings, "emotion_panel_alpha"), 0.0, 1.0);
+    filter->emotion_panel_corner = std::clamp(static_cast<int>(obs_data_get_int(settings, "emotion_panel_corner")), 0, 3);
+    filter->emotion_panel_margin_x = std::clamp(obs_data_get_double(settings, "emotion_panel_margin_x"), 0.0, 0.20);
+    filter->emotion_panel_margin_y = std::clamp(obs_data_get_double(settings, "emotion_panel_margin_y"), 0.0, 0.20);
     for (size_t i = 0; i < filter->overlay_slots.size(); ++i) {
         const std::string name = "overlay_slot_" + std::to_string(i + 1);
         filter->overlay_slots[i] = static_cast<int>(obs_data_get_int(settings, name.c_str()));
@@ -1542,6 +1570,11 @@ static void render_faces(vision_filter_data *filter, uint32_t source_width,
         gs_effect_set_float(filter->emotion_panel_icon_params[emotion], panel_icons[emotion]);
     }
     gs_effect_set_int(filter->emotion_panel_count_param, static_cast<int>(panel_count));
+    gs_effect_set_int(filter->emotion_panel_corner_param, filter->emotion_panel_corner);
+    gs_effect_set_float(filter->emotion_panel_margin_x_param,
+                        static_cast<float>(filter->emotion_panel_margin_x));
+    gs_effect_set_float(filter->emotion_panel_margin_y_param,
+                        static_cast<float>(filter->emotion_panel_margin_y));
     gs_effect_set_float(filter->emotion_panel_alpha_param,
                         static_cast<float>(filter->emotion_panel_alpha));
     std::vector<size_t> emotion_ranks(faces.size());
@@ -1974,6 +2007,9 @@ static void *filter_create(obs_data_t *settings, obs_source_t *source,
     filter->emotion_alpha_param = gs_effect_get_param_by_name(filter->effect, "emotion_alpha");
     filter->emotion_panel_alpha_param = gs_effect_get_param_by_name(filter->effect, "emotion_panel_alpha");
     filter->emotion_panel_count_param = gs_effect_get_param_by_name(filter->effect, "emotion_panel_count");
+    filter->emotion_panel_corner_param = gs_effect_get_param_by_name(filter->effect, "emotion_panel_corner");
+    filter->emotion_panel_margin_x_param = gs_effect_get_param_by_name(filter->effect, "emotion_panel_margin_x");
+    filter->emotion_panel_margin_y_param = gs_effect_get_param_by_name(filter->effect, "emotion_panel_margin_y");
     for (size_t i = 0; i < filter->emotion_panel_score_params.size(); ++i) {
         filter->emotion_panel_score_params[i] = gs_effect_get_param_by_name(
             filter->effect, emotion_param_name("emotion_panel_score", i).c_str());

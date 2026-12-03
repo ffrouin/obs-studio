@@ -57,6 +57,9 @@ uniform texture2d emotion_image;
 uniform float emotion_alpha;
 uniform float emotion_panel_alpha;
 uniform int emotion_panel_count;
+uniform int emotion_panel_corner;
+uniform float emotion_panel_margin_x;
+uniform float emotion_panel_margin_y;
 uniform float emotion_panel_score0;
 uniform float emotion_panel_score1;
 uniform float emotion_panel_score2;
@@ -181,9 +184,14 @@ void blend_emotion_panel_row(inout float3 result, float2 uv, float score, float 
 {
     if (score <= 0.00001)
         return;
-    float panel_left = 0.82;
-    float panel_top = 0.035;
+    float panel_width = 0.17;
     float row_height = 0.024;
+    float panel_rows = emotion_panel_count > 0 ? emotion_panel_count : 1;
+    float panel_height = 0.020 + row_height * panel_rows;
+    float panel_left = (emotion_panel_corner == 1 || emotion_panel_corner == 3)
+        ? emotion_panel_margin_x : 1.0 - emotion_panel_margin_x - panel_width;
+    float panel_top = (emotion_panel_corner == 2 || emotion_panel_corner == 3)
+        ? 1.0 - emotion_panel_margin_y - panel_height : emotion_panel_margin_y;
     float icon_left = panel_left + 0.004;
     float icon_width = 0.018;
     float bar_left = panel_left + 0.027;
@@ -220,12 +228,14 @@ void blend_emotion_panel_row(inout float3 result, float2 uv, float score, float 
 
 void blend_emotion_panel_background(inout float3 result, float2 uv)
 {
-    float panel_left = 0.81;
-    float panel_top = 0.025;
     float panel_width = 0.17;
     float row_height = 0.024;
     float panel_rows = emotion_panel_count > 0 ? emotion_panel_count : 1;
     float panel_height = 0.020 + row_height * panel_rows;
+    float panel_left = (emotion_panel_corner == 1 || emotion_panel_corner == 3)
+        ? emotion_panel_margin_x : 1.0 - emotion_panel_margin_x - panel_width;
+    float panel_top = (emotion_panel_corner == 2 || emotion_panel_corner == 3)
+        ? 1.0 - emotion_panel_margin_y - panel_height : emotion_panel_margin_y;
     float radius = 0.012;
     float2 center = float2(panel_left + panel_width * 0.5,
                            panel_top + panel_height * 0.5);
