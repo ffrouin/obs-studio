@@ -152,6 +152,7 @@ struct vision_filter_data {
     double emotion_alpha = 1.0;
     bool emotion_panel = false;
     double emotion_panel_alpha = 0.90;
+    std::array<std::atomic<uint64_t>, RAW_EMOTION_COUNT> raw_emotion_panel_counters{};
     std::array<std::atomic<uint64_t>, MATRIX_CASE_COUNT> emotion_panel_counters{};
     gs_image_file_ex_t emotion_image{};
     bool emotion_image_ready = false;
@@ -1019,14 +1020,18 @@ static void detector_loop(vision_filter_data *filter)
                         std::distance(derived.begin(), best_derived));
                 const bool queued_for_display = update_emotion_state(
                     tracked[ranked[i]], displayed_candidate, now);
-                if (queued_for_display && displayed_candidate >= static_cast<int>(RAW_EMOTION_COUNT) &&
-                    accepted_emotion >= 0) {
-                    const size_t derived_index = static_cast<size_t>(displayed_candidate) -
-                                                 RAW_EMOTION_COUNT;
-                    const size_t matrix_case = derived_index * RAW_EMOTION_COUNT +
-                                               static_cast<size_t>(accepted_emotion);
-                    filter->emotion_panel_counters[matrix_case]
-                        .fetch_add(1, std::memory_order_relaxed);
+                if (queued_for_display && accepted_emotion >= 0) {
+                    if (displayed_candidate >= static_cast<int>(RAW_EMOTION_COUNT)) {
+                        const size_t derived_index = static_cast<size_t>(displayed_candidate) -
+                                                     RAW_EMOTION_COUNT;
+                        const size_t matrix_case = derived_index * RAW_EMOTION_COUNT +
+                                                   static_cast<size_t>(accepted_emotion);
+                        filter->emotion_panel_counters[matrix_case]
+                            .fetch_add(1, std::memory_order_relaxed);
+                    } else {
+                        filter->raw_emotion_panel_counters[static_cast<size_t>(accepted_emotion)]
+                            .fetch_add(1, std::memory_order_relaxed);
+                    }
                 }
             }
         }
@@ -1500,6 +1505,9 @@ static void render_faces(vision_filter_data *filter, uint32_t source_width,
     std::array<float, PANEL_EMOTION_COUNT> panel_scores{};
     std::array<float, PANEL_EMOTION_COUNT> panel_icons{};
     std::array<uint64_t, RAW_EMOTION_COUNT> representative_counts{};
+    for (size_t raw = 0; raw < RAW_EMOTION_COUNT; ++raw)
+        representative_counts[raw] = filter->raw_emotion_panel_counters[raw].load(
+            std::memory_order_relaxed);
     double panel_weight_total = 0.0;
     for (size_t matrix_case = 0; matrix_case < MATRIX_CASE_COUNT; ++matrix_case) {
         const uint64_t count = filter->emotion_panel_counters[matrix_case].load(
