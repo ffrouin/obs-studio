@@ -139,8 +139,7 @@ bool on_face_box(float2 uv, float4 box)
 
 bool on_landmark(float2 uv, float2 point)
 {
-    return point.x >= 0.0 && abs(uv.x - point.x) <= 0.006 &&
-           abs(uv.y - point.y) <= 0.006;
+    return point.x >= 0.0 && distance(uv, point) <= 0.0025;
 }
 
 void draw_landmarks(inout float3 result, float2 uv, float4 p0, float4 p1, float4 p2)

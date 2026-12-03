@@ -148,14 +148,14 @@ struct vision_filter_data {
     bool emotion_panel = false;
     double emotion_panel_alpha = 0.90;
     std::array<std::atomic<uint64_t>, MATRIX_CASE_COUNT> emotion_panel_counters{};
-    gs_image_file_t emotion_image{};
+    gs_image_file_ex_t emotion_image{};
     bool emotion_image_ready = false;
     std::array<int, 3> overlay_slots = {1, 2, 3};
-    gs_image_file_t sunglasses_image{};
-    gs_image_file_t pirate_hat_image{};
-    gs_image_file_t clown_mask_image{};
-    gs_image_file_t darth_vader_image{};
-    gs_image_file_t mustache_image{};
+    gs_image_file_ex_t sunglasses_image{};
+    gs_image_file_ex_t pirate_hat_image{};
+    gs_image_file_ex_t clown_mask_image{};
+    gs_image_file_ex_t darth_vader_image{};
+    gs_image_file_ex_t mustache_image{};
     bool sunglasses_image_ready = false;
     bool pirate_hat_image_ready = false;
     bool clown_mask_image_ready = false;
@@ -1297,7 +1297,7 @@ static void render_faces(vision_filter_data *filter, uint32_t source_width,
         (!use_mustache || darth_vader_rank < mustache_rank);
     const size_t mask_rank = use_mustache ? mustache_rank
         : (use_darth_vader ? darth_vader_rank : clown_mask_rank);
-    const gs_image_file_t &mask_image = use_mustache
+    const gs_image_file_ex_t &mask_image = use_mustache
         ? filter->mustache_image
         : (use_darth_vader ? filter->darth_vader_image : filter->clown_mask_image);
     if (filter->face_detection && mask_image.loaded && mask_image.texture &&
@@ -1658,12 +1658,12 @@ static void filter_destroy(void *data)
 
     obs_enter_graphics();
     if (filter->face_only) {
-        gs_image_file_free(&filter->sunglasses_image);
-        gs_image_file_free(&filter->pirate_hat_image);
-        gs_image_file_free(&filter->clown_mask_image);
-        gs_image_file_free(&filter->darth_vader_image);
-        gs_image_file_free(&filter->mustache_image);
-        gs_image_file_free(&filter->emotion_image);
+        gs_image_file_ex_free(&filter->sunglasses_image);
+        gs_image_file_ex_free(&filter->pirate_hat_image);
+        gs_image_file_ex_free(&filter->clown_mask_image);
+        gs_image_file_ex_free(&filter->darth_vader_image);
+        gs_image_file_ex_free(&filter->mustache_image);
+        gs_image_file_ex_free(&filter->emotion_image);
     }
     gs_effect_destroy(filter->effect);
     obs_leave_graphics();
@@ -1711,9 +1711,9 @@ static void *filter_create(obs_data_t *settings, obs_source_t *source,
     }
 
     if (face_only) {
-        gs_image_file_init(&filter->sunglasses_image, sunglasses_path);
+        gs_image_file_ex_init(&filter->sunglasses_image, sunglasses_path, GS_IMAGE_ALPHA_STRAIGHT);
         obs_enter_graphics();
-        gs_image_file_init_texture(&filter->sunglasses_image);
+        gs_image_file_ex_init_texture(&filter->sunglasses_image);
         obs_leave_graphics();
         filter->sunglasses_image_ready = filter->sunglasses_image.loaded &&
                                           filter->sunglasses_image.texture != nullptr;
@@ -1722,9 +1722,9 @@ static void *filter_create(obs_data_t *settings, obs_source_t *source,
         else
             VISION_LOG(LOG_INFO, "Loaded sunglasses overlay texture %ux%u",
                  filter->sunglasses_image.cx, filter->sunglasses_image.cy);
-        gs_image_file_init(&filter->pirate_hat_image, pirate_hat_path);
+        gs_image_file_ex_init(&filter->pirate_hat_image, pirate_hat_path, GS_IMAGE_ALPHA_STRAIGHT);
         obs_enter_graphics();
-        gs_image_file_init_texture(&filter->pirate_hat_image);
+        gs_image_file_ex_init_texture(&filter->pirate_hat_image);
         obs_leave_graphics();
         filter->pirate_hat_image_ready = filter->pirate_hat_image.loaded &&
                                           filter->pirate_hat_image.texture != nullptr;
@@ -1733,9 +1733,9 @@ static void *filter_create(obs_data_t *settings, obs_source_t *source,
         else
             VISION_LOG(LOG_INFO, "Loaded pirate hat overlay texture %ux%u",
                  filter->pirate_hat_image.cx, filter->pirate_hat_image.cy);
-        gs_image_file_init(&filter->clown_mask_image, clown_mask_path);
+        gs_image_file_ex_init(&filter->clown_mask_image, clown_mask_path, GS_IMAGE_ALPHA_STRAIGHT);
         obs_enter_graphics();
-        gs_image_file_init_texture(&filter->clown_mask_image);
+        gs_image_file_ex_init_texture(&filter->clown_mask_image);
         obs_leave_graphics();
         filter->clown_mask_image_ready = filter->clown_mask_image.loaded &&
                                           filter->clown_mask_image.texture != nullptr;
@@ -1744,9 +1744,9 @@ static void *filter_create(obs_data_t *settings, obs_source_t *source,
         else
             VISION_LOG(LOG_INFO, "Loaded clown mask overlay texture %ux%u",
                  filter->clown_mask_image.cx, filter->clown_mask_image.cy);
-        gs_image_file_init(&filter->darth_vader_image, darth_vader_path);
+        gs_image_file_ex_init(&filter->darth_vader_image, darth_vader_path, GS_IMAGE_ALPHA_STRAIGHT);
         obs_enter_graphics();
-        gs_image_file_init_texture(&filter->darth_vader_image);
+        gs_image_file_ex_init_texture(&filter->darth_vader_image);
         obs_leave_graphics();
         filter->darth_vader_image_ready = filter->darth_vader_image.loaded &&
                                            filter->darth_vader_image.texture != nullptr;
@@ -1755,17 +1755,17 @@ static void *filter_create(obs_data_t *settings, obs_source_t *source,
         else
             VISION_LOG(LOG_INFO, "Loaded Darth Vader mask overlay texture %ux%u",
                  filter->darth_vader_image.cx, filter->darth_vader_image.cy);
-        gs_image_file_init(&filter->mustache_image, mustache_path);
+        gs_image_file_ex_init(&filter->mustache_image, mustache_path, GS_IMAGE_ALPHA_STRAIGHT);
         obs_enter_graphics();
-        gs_image_file_init_texture(&filter->mustache_image);
+        gs_image_file_ex_init_texture(&filter->mustache_image);
         obs_leave_graphics();
         filter->mustache_image_ready = filter->mustache_image.loaded &&
                                                filter->mustache_image.texture != nullptr;
         if (!filter->mustache_image_ready)
             VISION_LOG(LOG_WARNING, "Could not load mustache overlay: %s", mustache_path);
-        gs_image_file_init(&filter->emotion_image, emotion_image_path);
+        gs_image_file_ex_init(&filter->emotion_image, emotion_image_path, GS_IMAGE_ALPHA_STRAIGHT);
         obs_enter_graphics();
-        gs_image_file_init_texture(&filter->emotion_image);
+        gs_image_file_ex_init_texture(&filter->emotion_image);
         obs_leave_graphics();
         filter->emotion_image_ready = filter->emotion_image.loaded &&
                                       filter->emotion_image.texture != nullptr;
