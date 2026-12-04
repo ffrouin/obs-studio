@@ -1,0 +1,183 @@
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform texture2d spectrum_texture;
+uniform float overlay_height;
+uniform float overlay_opacity;
+uniform float band1_level;
+uniform float band2_level;
+uniform float band3_level;
+uniform int band1_transform;
+uniform int band2_transform;
+uniform int band3_transform;
+uniform int show_spectrum_panel;
+
+sampler_state image_sampler {
+    Filter = Linear;
+    AddressU = Clamp;
+    AddressV = Clamp;
+};
+
+sampler_state spectrum_sampler {
+    Filter = Linear;
+    AddressU = Clamp;
+    AddressV = Clamp;
+};
+
+struct VertData {
+    float4 pos : POSITION;
+    float2 uv : TEXCOORD0;
+};
+
+VertData VSDefault(VertData v)
+{
+    v.pos = mul(float4(v.pos.xyz, 1.0), ViewProj);
+    return v;
+}
+
+float4 PSDisplay(VertData v) : TARGET
+{
+    float2 sample_uv = v.uv;
+    float zoom_level = 0.0;
+    if (band1_transform == 3) zoom_level = max(zoom_level, band1_level);
+    if (band2_transform == 3) zoom_level = max(zoom_level, band2_level);
+    if (band3_transform == 3) zoom_level = max(zoom_level, band3_level);
+    sample_uv = float2(0.5, 0.5) + (sample_uv - float2(0.5, 0.5)) * (1.0 - zoom_level * 0.08);
+
+    float wave = 0.0;
+    if (band1_transform == 4) wave += band1_level;
+    if (band2_transform == 4) wave += band2_level;
+    if (band3_transform == 4) wave += band3_level;
+    sample_uv.x += sin(v.uv.y * 45.0) * wave * 0.012;
+
+    float mirror_level = 0.0;
+    if (band1_transform == 11) mirror_level = max(mirror_level, band1_level);
+    if (band2_transform == 11) mirror_level = max(mirror_level, band2_level);
+    if (band3_transform == 11) mirror_level = max(mirror_level, band3_level);
+    if (mirror_level > 0.0) {
+        float mirrored_x = abs(sample_uv.x * 2.0 - 1.0);
+        sample_uv.x = lerp(sample_uv.x, mirrored_x, mirror_level);
+    }
+
+    float pixelate_level = 0.0;
+    if (band1_transform == 12) pixelate_level = max(pixelate_level, band1_level);
+    if (band2_transform == 12) pixelate_level = max(pixelate_level, band2_level);
+    if (band3_transform == 12) pixelate_level = max(pixelate_level, band3_level);
+    if (pixelate_level > 0.0) {
+        float pixel_grid = lerp(1.0, 48.0, pixelate_level);
+        float2 quantized_uv = floor(sample_uv * pixel_grid) / pixel_grid;
+        sample_uv = lerp(sample_uv, quantized_uv, pixelate_level);
+    }
+    sample_uv = saturate(sample_uv);
+
+    float4 base = image.Sample(image_sampler, sample_uv);
+
+    float chroma = 0.0;
+    if (band1_transform == 5) chroma = max(chroma, band1_level);
+    if (band2_transform == 5) chroma = max(chroma, band2_level);
+    if (band3_transform == 5) chroma = max(chroma, band3_level);
+    if (chroma > 0.0) {
+        float shift = chroma * 0.008;
+        float red = image.Sample(image_sampler, saturate(sample_uv + float2(shift, 0.0))).r;
+        float blue = image.Sample(image_sampler, saturate(sample_uv - float2(shift, 0.0))).b;
+        base.rgb = float3(red, base.g, blue);
+    }
+
+    float3 result = base.rgb;
+    float3 mint = float3(0.55, 1.0, 0.70);
+    if (band1_transform == 1) result = lerp(result, mint, band1_level * 0.50);
+    if (band2_transform == 1) result = lerp(result, mint, band2_level * 0.50);
+    if (band3_transform == 1) result = lerp(result, mint, band3_level * 0.50);
+    if (band1_transform == 2) result *= 1.0 + band1_level * 0.55;
+    if (band2_transform == 2) result *= 1.0 + band2_level * 0.55;
+    if (band3_transform == 2) result *= 1.0 + band3_level * 0.55;
+
+    float poster_level = 0.0;
+    if (band1_transform == 6) poster_level = max(poster_level, band1_level);
+    if (band2_transform == 6) poster_level = max(poster_level, band2_level);
+    if (band3_transform == 6) poster_level = max(poster_level, band3_level);
+    if (poster_level > 0.0) {
+        float poster_steps = lerp(12.0, 3.0, poster_level);
+        float3 poster = floor(result * poster_steps + 0.5) / poster_steps;
+        result = lerp(result, poster, poster_level);
+    }
+
+    float solarize_level = 0.0;
+    if (band1_transform == 7) solarize_level = max(solarize_level, band1_level);
+    if (band2_transform == 7) solarize_level = max(solarize_level, band2_level);
+    if (band3_transform == 7) solarize_level = max(solarize_level, band3_level);
+    if (solarize_level > 0.0) {
+        float3 solarized = 1.0 - abs(2.0 * result - 1.0);
+        result = lerp(result, solarized, solarize_level * 0.75);
+    }
+
+    float neon_level = 0.0;
+    if (band1_transform == 8) neon_level = max(neon_level, band1_level);
+    if (band2_transform == 8) neon_level = max(neon_level, band2_level);
+    if (band3_transform == 8) neon_level = max(neon_level, band3_level);
+    if (neon_level > 0.0) {
+        float2 edge_step = float2(0.002, 0.002);
+        float3 neighbor_a = image.Sample(image_sampler, saturate(sample_uv + edge_step)).rgb;
+        float3 neighbor_b = image.Sample(image_sampler, saturate(sample_uv - edge_step)).rgb;
+        float edge = length(base.rgb - (neighbor_a + neighbor_b) * 0.5);
+        result += float3(0.15, 1.0, 0.45) * edge * neon_level * 4.0;
+    }
+
+    float vignette_level = 0.0;
+    if (band1_transform == 9) vignette_level = max(vignette_level, band1_level);
+    if (band2_transform == 9) vignette_level = max(vignette_level, band2_level);
+    if (band3_transform == 9) vignette_level = max(vignette_level, band3_level);
+    if (vignette_level > 0.0) {
+        float distance_from_center = distance(v.uv, float2(0.5, 0.5));
+        float vignette = smoothstep(0.85, 0.20, distance_from_center);
+        result *= lerp(1.0, vignette, vignette_level * 0.75);
+    }
+
+    float scanline_level = 0.0;
+    if (band1_transform == 10) scanline_level = max(scanline_level, band1_level);
+    if (band2_transform == 10) scanline_level = max(scanline_level, band2_level);
+    if (band3_transform == 10) scanline_level = max(scanline_level, band3_level);
+    if (scanline_level > 0.0) {
+        float scanline = 0.88 + 0.12 * sin(v.uv.y * 900.0);
+        result *= lerp(1.0, scanline, scanline_level);
+    }
+    result = saturate(result);
+
+    // Inset lower panel for the live frequency analysis.
+    float graph_y = 1.0 - v.uv.y;
+    float left = 0.05;
+    float right = 0.95;
+    float bottom = 0.05;
+    float panel_height = overlay_height;
+    float top = bottom + panel_height;
+    float inside_x = step(left, v.uv.x) * step(v.uv.x, right);
+    float inside_y = step(bottom, graph_y) * step(graph_y, top);
+    float panel_mask = inside_x * inside_y * show_spectrum_panel;
+    result = lerp(result, float3(0.015, 0.02, 0.035), panel_mask * 0.72 * overlay_opacity);
+
+    float spectrum_x = saturate((v.uv.x - left) / (right - left));
+    float4 spectrum = spectrum_texture.Sample(spectrum_sampler, float2(spectrum_x, 0.5));
+    float bar_bottom = bottom + 0.045;
+    float bar_max_height = max(0.01, panel_height - 0.075);
+    float bar_height = 0.015 + spectrum.r * bar_max_height;
+    float bar_mask = panel_mask * step(bar_bottom, graph_y) * step(graph_y, bar_bottom + bar_height);
+    float bar_alpha = bar_mask * overlay_opacity * spectrum.a;
+    result = lerp(result, spectrum.rgb, bar_alpha);
+
+    float border = panel_mask * (1.0 - step(0.006, min(min(v.uv.x - left, right - v.uv.x),
+        min(graph_y - bottom, top - graph_y))));
+    float guide_1 = panel_mask * (1.0 - step(0.004, abs(graph_y - (bottom + panel_height * 0.33))));
+    float guide_2 = panel_mask * (1.0 - step(0.004, abs(graph_y - (bottom + panel_height * 0.66))));
+    float guide_alpha = (border * 0.65 + (guide_1 + guide_2) * 0.16) * overlay_opacity;
+    result = lerp(result, float3(0.75, 0.85, 1.0), saturate(guide_alpha));
+
+    return float4(result, base.a);
+}
+
+technique Draw
+{
+    pass
+    {
+        vertex_shader = VSDefault(v);
+        pixel_shader = PSDisplay(v);
+    }
+}
